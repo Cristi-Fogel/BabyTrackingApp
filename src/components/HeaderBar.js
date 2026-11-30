@@ -8,6 +8,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 // poți înlocua linia de sus cu: import { Platform } from 'react-native'; (sau stocare locală simplă)
 
 const BABY_AVATAR_KEY = '@baby_avatar_image';
+const BABY_SHOW_AGE_KEY = '@baby_show_age_subtext';
 const BABY_BIRTH_DATE_KEYS = ['@baby_birth_date', '@baby_dob', '@baby_info'];
 
 const parseBirthDate = (rawValue) => {
@@ -133,17 +134,29 @@ export default function HeaderBar({
   const [storedBirthDate, setStoredBirthDate] = useState(null);
 
   useEffect(() => {
-    const loadAvatar = async () => {
+    let isMounted = true;
+    const loadPreferences = async () => {
       try {
-        const savedUri = await AsyncStorage.getItem(BABY_AVATAR_KEY);
-        if (savedUri) {
-          setAvatarUri(savedUri);
+        const [savedUri, savedShowAge] = await Promise.all([
+          AsyncStorage.getItem(BABY_AVATAR_KEY),
+          AsyncStorage.getItem(BABY_SHOW_AGE_KEY),
+        ]);
+        if (isMounted) {
+          if (savedUri) {
+            setAvatarUri(savedUri);
+          }
+          if (savedShowAge !== null) {
+            setShowAgeSubtext(savedShowAge === 'true');
+          }
         }
       } catch (e) {
-        console.error('Eroare la încărcarea avatarului:', e);
+        console.error('Eroare la încărcarea preferințelor din header:', e);
       }
     };
-    loadAvatar();
+    loadPreferences();
+    return () => {
+      isMounted = false;
+    };
   }, []);
 
   useEffect(() => {
@@ -175,9 +188,15 @@ export default function HeaderBar({
   const shouldShowSubtext = hasBirthDate ? showAgeSubtext : true;
   const subtextLabel = hasBirthDate ? formattedAge : fallbackSubtext;
 
-  const handleNamePress = () => {
+  const handleNamePress = async () => {
     if (hasBirthDate) {
-      setShowAgeSubtext((prev) => !prev);
+      setShowAgeSubtext((prev) => {
+        const next = !prev;
+        AsyncStorage.setItem(BABY_SHOW_AGE_KEY, String(next)).catch((err) => {
+          console.error('Eroare la salvarea stării de afișare a vârstei:', err);
+        });
+        return next;
+      });
     }
   };
 

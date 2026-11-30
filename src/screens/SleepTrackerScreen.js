@@ -27,15 +27,31 @@ import { lightTheme } from '../theme/lightTheme';
 import { darkTheme } from '../theme/darkTheme';
 import { translations } from '../services/translations';
 
+const formatDateISO = (dateObj) => {
+  const d =
+    dateObj instanceof Date && !isNaN(dateObj.getTime())
+      ? dateObj
+      : new Date();
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
+
 export default function SleepTrackerScreen() {
   const navigation = useNavigation();
 
-  // Stări pentru date/ore
+  // Stări pentru data și ora de start
+  const [hasStartDate, setHasStartDate] = useState(false);
   const [startDate, setStartDate] = useState(new Date());
+  const [showStartDatePicker, setShowStartDatePicker] = useState(false);
   const [showStartPicker, setShowStartPicker] = useState(false);
 
+  // Stări pentru ora și data de stop (opționale)
   const [hasNextMorning, setHasNextMorning] = useState(false);
   const [endDate, setEndDate] = useState(new Date());
+  const [hasEndDate, setHasEndDate] = useState(false);
+  const [showEndDatePicker, setShowEndDatePicker] = useState(false);
   const [showEndPicker, setShowEndPicker] = useState(false);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -64,12 +80,55 @@ export default function SleepTrackerScreen() {
     };
   }, []);
 
+  const onChangeStartDate = (event, selectedDate) => {
+    if (Platform.OS === 'android') {
+      setShowStartDatePicker(false);
+    }
+    if (selectedDate) {
+      setStartDate((prev) => {
+        const updated = new Date(prev);
+        updated.setFullYear(
+          selectedDate.getFullYear(),
+          selectedDate.getMonth(),
+          selectedDate.getDate()
+        );
+        return updated;
+      });
+    }
+  };
+
   const onChangeStartTime = (event, selectedDate) => {
     if (Platform.OS === 'android') {
       setShowStartPicker(false);
     }
     if (selectedDate) {
-      setStartDate(selectedDate);
+      setStartDate((prev) => {
+        const updated = new Date(prev);
+        updated.setHours(
+          selectedDate.getHours(),
+          selectedDate.getMinutes(),
+          0,
+          0
+        );
+        return updated;
+      });
+    }
+  };
+
+  const onChangeEndDate = (event, selectedDate) => {
+    if (Platform.OS === 'android') {
+      setShowEndDatePicker(false);
+    }
+    if (selectedDate) {
+      setEndDate((prev) => {
+        const updated = new Date(prev);
+        updated.setFullYear(
+          selectedDate.getFullYear(),
+          selectedDate.getMonth(),
+          selectedDate.getDate()
+        );
+        return updated;
+      });
     }
   };
 
@@ -78,8 +137,29 @@ export default function SleepTrackerScreen() {
       setShowEndPicker(false);
     }
     if (selectedDate) {
-      setEndDate(selectedDate);
+      setEndDate((prev) => {
+        const updated = new Date(prev);
+        updated.setHours(
+          selectedDate.getHours(),
+          selectedDate.getMinutes(),
+          0,
+          0
+        );
+        return updated;
+      });
     }
+  };
+
+  const handleToggleEndTime = () => {
+    setHasNextMorning((prev) => {
+      const next = !prev;
+      if (!next) {
+        setHasEndDate(false);
+        setShowEndDatePicker(false);
+        setShowEndPicker(false);
+      }
+      return next;
+    });
   };
 
   const handleBack = () => {
@@ -96,24 +176,40 @@ export default function SleepTrackerScreen() {
 
     try {
       const now = new Date();
-
-      const year = now.getFullYear();
-      const month = String(now.getMonth() + 1).padStart(2, '0');
-      const day = String(now.getDate()).padStart(2, '0');
-      const dateStr = `${year}-${month}-${day}`;
+      const todayIso = formatDateISO(now);
+      const effectiveStartDateObj = hasStartDate ? startDate : now;
+      const dateStr = formatDateISO(effectiveStartDateObj);
       const nowIsoString = now.toISOString().replace('T', ' ').substring(0, 19);
 
-      const cleanStart = startDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true });
+      const cleanStart = startDate.toLocaleTimeString([], {
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: true,
+      });
       const cleanEnd = hasNextMorning
-        ? endDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true })
+        ? endDate.toLocaleTimeString([], {
+            hour: '2-digit',
+            minute: '2-digit',
+            hour12: true,
+          })
         : '';
+
+      const endDateIso = hasEndDate ? formatDateISO(endDate) : '';
+      const startPart =
+        hasStartDate && dateStr !== todayIso
+          ? `${cleanStart} (${dateStr})`
+          : cleanStart;
+      const endPart =
+        cleanEnd && hasEndDate && endDateIso !== dateStr
+          ? `${cleanEnd} (${endDateIso})`
+          : cleanEnd;
 
       const sleepLabel = t.sleepStartLabel || 'Adormit la';
       const wakeLabel = t.wakeEndLabel || 'Trezit la';
 
       const valueText = cleanEnd
-        ? `${sleepLabel} ${cleanStart} - ${wakeLabel} ${cleanEnd}`
-        : `${sleepLabel} ${cleanStart}`;
+        ? `${sleepLabel} ${startPart} - ${wakeLabel} ${endPart}`
+        : `${sleepLabel} ${startPart}`;
 
       const newEntry = {
         id: now.getTime().toString(),
@@ -125,7 +221,10 @@ export default function SleepTrackerScreen() {
       };
 
       const currentEntries = await getLocalEntries();
-      const updatedEntries = [newEntry, ...(Array.isArray(currentEntries) ? currentEntries : [])];
+      const updatedEntries = [
+        newEntry,
+        ...(Array.isArray(currentEntries) ? currentEntries : []),
+      ];
       await saveLocalEntries(updatedEntries);
 
       const forcedOffline = await getForceOffline();
@@ -142,23 +241,132 @@ export default function SleepTrackerScreen() {
       handleBack();
     } catch (e) {
       console.error('Eroare la salvarea somnului:', e);
-      Alert.alert(t.error || 'Eroare', t.saveError || 'Nu s-a putut salva somnul.');
+      Alert.alert(
+        t.error || 'Eroare',
+        t.saveError || 'Nu s-a putut salva somnul.'
+      );
       setIsSubmitting(false);
     }
   };
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: currentTheme.background }]}>
-      <StatusBar barStyle={currentTheme.statusBar} backgroundColor={currentTheme.background} translucent={false} />
+    <SafeAreaView
+      style={[styles.container, { backgroundColor: currentTheme.background }]}
+    >
+      <StatusBar
+        barStyle={currentTheme.statusBar}
+        backgroundColor={currentTheme.background}
+        translucent={false}
+      />
 
       <ScrollView contentContainerStyle={styles.scrollContainer}>
-        <TouchableOpacity style={styles.backBtn} onPress={handleBack} disabled={isSubmitting}>
-          <Ionicons name="arrow-back" size={24} color={currentTheme.textMain} />
+        <TouchableOpacity
+          style={[
+            styles.backButtonLarge,
+            {
+              backgroundColor: currentTheme.cardBackground,
+              borderColor: currentTheme.border,
+            },
+          ]}
+          onPress={handleBack}
+          disabled={isSubmitting}
+          activeOpacity={0.75}
+        >
+          <Ionicons
+            name="arrow-back-outline"
+            size={20}
+            color={currentTheme.textMain}
+            style={{ marginRight: 8 }}
+          />
+          <Text
+            style={[
+              styles.backButtonLargeText,
+              { color: currentTheme.textMain },
+            ]}
+          >
+            {t.back || 'Înapoi'}
+          </Text>
         </TouchableOpacity>
 
         <Text style={[styles.title, { color: currentTheme.textMain }]}>
           {t.sleepTitle || 'Înregistrare Somn 🌙'}
         </Text>
+
+        {/* Data de Start (Opțională) */}
+        <View style={styles.inputGroup}>
+          <View style={styles.rowBetween}>
+            <Text style={[styles.label, { color: currentTheme.textSub }]}>
+              {t.sleepStartDateLabel || 'Data start (opțională):'}
+            </Text>
+            <TouchableOpacity
+              onPress={() => {
+                setHasStartDate((prev) => {
+                  const next = !prev;
+                  if (!next) setShowStartDatePicker(false);
+                  return next;
+                });
+              }}
+              style={[
+                styles.toggleBadge,
+                {
+                  backgroundColor: hasStartDate
+                    ? '#2980B9'
+                    : currentTheme.inputBackground,
+                  borderColor: currentTheme.border,
+                },
+              ]}
+              disabled={isSubmitting}
+            >
+              <Text
+                style={[
+                  styles.toggleText,
+                  { color: hasStartDate ? '#FFF' : currentTheme.textSub },
+                ]}
+              >
+                {hasStartDate ? 'Activă (Setează data)' : 'Azi (Implicit)'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+
+          {hasStartDate && (
+            <TouchableOpacity
+              style={[
+                styles.timePickerButton,
+                {
+                  backgroundColor: currentTheme.inputBackground,
+                  borderColor: currentTheme.border,
+                  marginTop: 8,
+                },
+              ]}
+              onPress={() => setShowStartDatePicker(true)}
+              disabled={isSubmitting}
+            >
+              <Ionicons
+                name="calendar-outline"
+                size={20}
+                color="#2980B9"
+                style={{ marginRight: 8 }}
+              />
+              <Text
+                style={[
+                  styles.timePickerText,
+                  { color: currentTheme.inputText },
+                ]}
+              >
+                {formatDateISO(startDate)}
+              </Text>
+            </TouchableOpacity>
+          )}
+        </View>
+
+        {showStartDatePicker && hasStartDate && (
+          <DateTimePicker
+            value={startDate}
+            mode="date"
+            display={Platform.OS === 'ios' ? 'spinner' : 'default'}
+            onChange={onChangeStartDate}
+          />
+        )}
 
         {/* Ora Adormirii */}
         <View style={styles.inputGroup}>
@@ -166,13 +374,33 @@ export default function SleepTrackerScreen() {
             {t.sleepStartTimeLabel || 'Ora adormirii:'}
           </Text>
           <TouchableOpacity
-            style={[styles.timePickerButton, { backgroundColor: currentTheme.inputBackground, borderColor: currentTheme.border }]}
+            style={[
+              styles.timePickerButton,
+              {
+                backgroundColor: currentTheme.inputBackground,
+                borderColor: currentTheme.border,
+              },
+            ]}
             onPress={() => setShowStartPicker(true)}
             disabled={isSubmitting}
           >
-            <Ionicons name="moon-outline" size={20} color="#2980B9" style={{ marginRight: 8 }} />
-            <Text style={[styles.timePickerText, { color: currentTheme.inputText }]}>
-              {startDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true })}
+            <Ionicons
+              name="moon-outline"
+              size={20}
+              color="#2980B9"
+              style={{ marginRight: 8 }}
+            />
+            <Text
+              style={[
+                styles.timePickerText,
+                { color: currentTheme.inputText },
+              ]}
+            >
+              {startDate.toLocaleTimeString([], {
+                hour: '2-digit',
+                minute: '2-digit',
+                hour12: true,
+              })}
             </Text>
           </TouchableOpacity>
         </View>
@@ -194,28 +422,143 @@ export default function SleepTrackerScreen() {
               {t.sleepEndTimeLabel || 'Ora trezirii:'}
             </Text>
             <TouchableOpacity
-              onPress={() => setHasNextMorning(!hasNextMorning)}
-              style={[styles.toggleBadge, { backgroundColor: hasNextMorning ? '#2980B9' : currentTheme.inputBackground, borderColor: currentTheme.border }]}
+              onPress={handleToggleEndTime}
+              style={[
+                styles.toggleBadge,
+                {
+                  backgroundColor: hasNextMorning
+                    ? '#2980B9'
+                    : currentTheme.inputBackground,
+                  borderColor: currentTheme.border,
+                },
+              ]}
+              disabled={isSubmitting}
             >
-              <Text style={[styles.toggleText, { color: hasNextMorning ? '#FFF' : currentTheme.textSub }]}>
-                {hasNextMorning ? 'Activă (Setează ora)' : 'Doarme încă (Fără oră)'}
+              <Text
+                style={[
+                  styles.toggleText,
+                  { color: hasNextMorning ? '#FFF' : currentTheme.textSub },
+                ]}
+              >
+                {hasNextMorning
+                  ? 'Activă (Setează ora)'
+                  : 'Doarme încă (Fără oră)'}
               </Text>
             </TouchableOpacity>
           </View>
 
           {hasNextMorning && (
-            <TouchableOpacity
-              style={[styles.timePickerButton, { backgroundColor: currentTheme.inputBackground, borderColor: currentTheme.border, marginTop: 8 }]}
-              onPress={() => setShowEndPicker(true)}
-              disabled={isSubmitting}
-            >
-              <Ionicons name="sunny-outline" size={20} color="#E67E22" style={{ marginRight: 8 }} />
-              <Text style={[styles.timePickerText, { color: currentTheme.inputText }]}>
-                {endDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true })}
-              </Text>
-            </TouchableOpacity>
+            <>
+              <TouchableOpacity
+                style={[
+                  styles.timePickerButton,
+                  {
+                    backgroundColor: currentTheme.inputBackground,
+                    borderColor: currentTheme.border,
+                    marginTop: 8,
+                  },
+                ]}
+                onPress={() => setShowEndPicker(true)}
+                disabled={isSubmitting}
+              >
+                <Ionicons
+                  name="sunny-outline"
+                  size={20}
+                  color="#E67E22"
+                  style={{ marginRight: 8 }}
+                />
+                <Text
+                  style={[
+                    styles.timePickerText,
+                    { color: currentTheme.inputText },
+                  ]}
+                >
+                  {endDate.toLocaleTimeString([], {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    hour12: true,
+                  })}
+                </Text>
+              </TouchableOpacity>
+
+              {/* Data de Stop (Opțională) */}
+              <View style={[styles.rowBetween, { marginTop: 12 }]}>
+                <Text style={[styles.label, { color: currentTheme.textSub }]}>
+                  {t.sleepEndDateLabel || 'Data stop (opțională):'}
+                </Text>
+                <TouchableOpacity
+                  onPress={() => {
+                    setHasEndDate((prev) => {
+                      const next = !prev;
+                      if (!next) setShowEndDatePicker(false);
+                      return next;
+                    });
+                  }}
+                  style={[
+                    styles.toggleBadge,
+                    {
+                      backgroundColor: hasEndDate
+                        ? '#E67E22'
+                        : currentTheme.inputBackground,
+                      borderColor: currentTheme.border,
+                    },
+                  ]}
+                  disabled={isSubmitting}
+                >
+                  <Text
+                    style={[
+                      styles.toggleText,
+                      { color: hasEndDate ? '#FFF' : currentTheme.textSub },
+                    ]}
+                  >
+                    {hasEndDate
+                      ? 'Activă (Setează data)'
+                      : 'Implicit (Ca start)'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
+              {hasEndDate && (
+                <TouchableOpacity
+                  style={[
+                    styles.timePickerButton,
+                    {
+                      backgroundColor: currentTheme.inputBackground,
+                      borderColor: currentTheme.border,
+                      marginTop: 8,
+                    },
+                  ]}
+                  onPress={() => setShowEndDatePicker(true)}
+                  disabled={isSubmitting}
+                >
+                  <Ionicons
+                    name="calendar-outline"
+                    size={20}
+                    color="#E67E22"
+                    style={{ marginRight: 8 }}
+                  />
+                  <Text
+                    style={[
+                      styles.timePickerText,
+                      { color: currentTheme.inputText },
+                    ]}
+                  >
+                    {formatDateISO(endDate)}
+                  </Text>
+                </TouchableOpacity>
+              )}
+            </>
           )}
         </View>
+
+        {showEndDatePicker && hasNextMorning && hasEndDate && (
+          <DateTimePicker
+            value={endDate}
+            mode="date"
+            display={Platform.OS === 'ios' ? 'spinner' : 'default'}
+            onChange={onChangeEndDate}
+          />
+        )}
 
         {showEndPicker && hasNextMorning && (
           <DateTimePicker
@@ -235,7 +578,9 @@ export default function SleepTrackerScreen() {
           {isSubmitting ? (
             <ActivityIndicator size="small" color="#FFF" />
           ) : (
-            <Text style={styles.saveBtnText}>{t.save || 'Creează Înregistrare'}</Text>
+            <Text style={styles.saveBtnText}>
+              {t.save || 'Creează Înregistrare'}
+            </Text>
           )}
         </TouchableOpacity>
       </ScrollView>
@@ -246,17 +591,37 @@ export default function SleepTrackerScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    paddingTop: Platform.OS === 'android' ? (StatusBar.currentHeight || 24) + 10 : 10,
+    paddingTop:
+      Platform.OS === 'android' ? (StatusBar.currentHeight || 24) + 10 : 10,
   },
   scrollContainer: {
     paddingHorizontal: 16,
     paddingBottom: 20,
   },
-  backBtn: { marginTop: 10, marginBottom: 15 },
+  backButtonLarge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 11,
+    paddingHorizontal: 16,
+    borderRadius: 12,
+    borderWidth: 1,
+    elevation: 1,
+    marginTop: 10,
+    marginBottom: 15,
+  },
+  backButtonLargeText: {
+    fontWeight: 'bold',
+    fontSize: 14,
+  },
   title: { fontSize: 20, fontWeight: 'bold', marginBottom: 20 },
   inputGroup: { marginBottom: 18 },
   label: { fontSize: 13, marginBottom: 6, fontWeight: '600' },
-  rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  rowBetween: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
 
   timePickerButton: {
     flexDirection: 'row',
