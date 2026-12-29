@@ -1,5 +1,5 @@
-import React from 'react';
-import { StyleSheet, Text, View, TouchableOpacity } from 'react-native';
+import React, { useRef } from 'react';
+import { StyleSheet, Text, View, TouchableOpacity, Animated, Vibration } from 'react-native';
 import { Ionicons, FontAwesome5, MaterialCommunityIcons } from '@expo/vector-icons';
 
 const renderIconForType = (type, value) => {
@@ -27,7 +27,7 @@ const renderIconForType = (type, value) => {
   return <Ionicons name="moon-outline" size={17} color="#2980B9" style={{ marginRight: 8 }} />;
 };
 
-export default function HistoryEntryItem({
+export default React.memo(function HistoryEntryItem({
   item,
   formattedTime,
   currentTheme,
@@ -40,6 +40,29 @@ export default function HistoryEntryItem({
   sleepDurationLabel,
   onLongPress,
 }) {
+  const scaleAnim = useRef(new Animated.Value(1)).current;
+
+  const handlePressIn = () => {
+    Animated.timing(scaleAnim, {
+      toValue: 0.97,
+      duration: 150,
+      useNativeDriver: true,
+    }).start();
+  };
+
+  const handlePressOut = () => {
+    Animated.spring(scaleAnim, {
+      toValue: 1,
+      friction: 5,
+      useNativeDriver: true,
+    }).start();
+  };
+
+  const handleLongPress = () => {
+    Vibration.vibrate(15);
+    handlePressOut();
+    onLongPress?.();
+  };
   const renderSleepDetails = (value, sleepItem) => {
     if (!value) {
       return (
@@ -101,14 +124,17 @@ export default function HistoryEntryItem({
   };
 
   return (
-    <TouchableOpacity
-      style={[
-        styles.historyItemCard,
-        { backgroundColor: currentTheme.cardBackground, borderColor: currentTheme.border },
-      ]}
-      activeOpacity={0.7}
-      onLongPress={onLongPress}
-    >
+    <Animated.View style={{ transform: [{ scale: scaleAnim }] }}>
+      <TouchableOpacity
+        style={[
+          styles.historyItemCard,
+          { backgroundColor: currentTheme.cardBackground, borderColor: currentTheme.border },
+        ]}
+        activeOpacity={0.85}
+        onPressIn={handlePressIn}
+        onPressOut={handlePressOut}
+        onLongPress={handleLongPress}
+      >
       <View style={[styles.row, { flex: 1, marginRight: 8 }]}>
         {renderIconForType(item?.type, item?.value)}
         <View style={{ flex: 1, justifyContent: 'center' }}>
@@ -150,9 +176,10 @@ export default function HistoryEntryItem({
           </Text>
         )}
       </View>
-    </TouchableOpacity>
+      </TouchableOpacity>
+    </Animated.View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center' },

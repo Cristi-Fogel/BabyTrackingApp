@@ -82,10 +82,20 @@ export const saveDropsEnabled = async (enabled) => {
 
 // --- Google Sheets Network Sync ---
 
+const fetchWithTimeout = async (url, options = {}, timeoutMs = 10000) => {
+  const controller = new AbortController();
+  const id = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(id);
+  }
+};
+
 export const fetchFromSheet = async (url) => {
   if (!url) return [];
   try {
-    const response = await fetch(url, {
+    const response = await fetchWithTimeout(url, {
       method: 'GET',
       headers: {
         'Accept': 'application/json',
@@ -126,7 +136,7 @@ export const sendToSheet = async (url, data) => {
       drops: data.drops !== undefined ? Number(data.drops) : 0,
     };
 
-    const response = await fetch(url, {
+    const response = await fetchWithTimeout(url, {
       method: 'POST',
       headers: {
         'Content-Type': 'text/plain;charset=utf-8',
@@ -206,7 +216,8 @@ export const updateEntryValue = async (itemToEdit, newValue, currentEntries, she
 
   await saveLocalEntries(updatedEntries);
 
-  if (sheetUrl) {
+  const forceOffline = await getForceOffline();
+  if (sheetUrl && !forceOffline) {
     sendToSheet(sheetUrl, updatedEntry).catch((err) => {
       console.log('Eroare la salvarea modificării în fundal:', err);
     });

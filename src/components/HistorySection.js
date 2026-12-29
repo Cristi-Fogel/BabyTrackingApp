@@ -1,5 +1,5 @@
-import React, { useState, useCallback, useEffect } from 'react';
-import { StyleSheet, Text, View, ScrollView, TouchableOpacity, RefreshControl } from 'react-native';
+import React, { useState, useCallback, useEffect, useMemo } from 'react';
+import { StyleSheet, Text, View, SectionList, TouchableOpacity, RefreshControl } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
 import { getFontSize, getDiversificationEnabled } from '../services/storage';
@@ -79,63 +79,93 @@ export default function HistorySection({
 
   const dynamicFont = getDynamicStyles();
 
-  const expandedGroupedEntries = {};
-  if (sortedDates && Array.isArray(sortedDates)) {
-    sortedDates.forEach((dateStr) => {
-      if (!expandedGroupedEntries[dateStr]) expandedGroupedEntries[dateStr] = [];
-      const dayEntries = groupedEntries[dateStr] || [];
+  const { expandedGroupedEntries, allActiveDates, allGrowthEntries } = useMemo(() => {
+    const grouped = {};
+    if (sortedDates && Array.isArray(sortedDates)) {
+      sortedDates.forEach((dateStr) => {
+        if (!grouped[dateStr]) grouped[dateStr] = [];
+        const dayEntries = groupedEntries[dateStr] || [];
 
-      dayEntries.forEach((item) => {
-        const type = String(item?.type || '').toLowerCase();
-        const val = String(item?.value || '').toLowerCase();
+        dayEntries.forEach((item) => {
+          const type = String(item?.type || '').toLowerCase();
+          const val = String(item?.value || '').toLowerCase();
 
-        const isBreastFeedingEntry = val.includes('sân') || val.includes('sâni') || val.includes('alăptare');
-        const isMilkFeeding = type === 'milk' || type === 'lapte' || type === 'mama' || type === 'alaptare' || isBreastFeedingEntry;
-        const isDiversificationEntry = type === 'diversification' || type === 'food' || type === 'solid';
-        const isSleepEntry = type === 'sleep' || type === 'somn';
+          const isBreastFeedingEntry = val.includes('sân') || val.includes('sâni') || val.includes('alăptare');
+          const isMilkFeeding = type === 'milk' || type === 'lapte' || type === 'mama' || type === 'alaptare' || isBreastFeedingEntry;
+          const isDiversificationEntry = type === 'diversification' || type === 'food' || type === 'solid';
+          const isSleepEntry = type === 'sleep' || type === 'somn';
 
-        if (filterType === 'diversification') {
-          if (isDivEnabled && isDiversificationEntry) {
-            expandedGroupedEntries[dateStr].push(item);
-          }
-        } else if (isSleepEntry) {
-          if (filterType === 'all' || filterType === 'sleep' || filterType === 'somn') {
-            const splitParts = getSplitSleepParts(item, dateStr);
-            if (splitParts.length > 1) {
-              expandedGroupedEntries[dateStr].push(splitParts[0]);
-              const nextDay = splitParts[1].targetDate;
-              if (nextDay) {
-                if (!expandedGroupedEntries[nextDay]) expandedGroupedEntries[nextDay] = [];
-                expandedGroupedEntries[nextDay].push(splitParts[1]);
-              }
-            } else {
-              expandedGroupedEntries[dateStr].push(item);
+          if (filterType === 'diversification') {
+            if (isDivEnabled && isDiversificationEntry) {
+              grouped[dateStr].push(item);
             }
+          } else if (isSleepEntry) {
+            if (filterType === 'all' || filterType === 'sleep' || filterType === 'somn') {
+              const splitParts = getSplitSleepParts(item, dateStr);
+              if (splitParts.length > 1) {
+                grouped[dateStr].push(splitParts[0]);
+                const nextDay = splitParts[1].targetDate;
+                if (nextDay) {
+                  if (!grouped[nextDay]) grouped[nextDay] = [];
+                  grouped[nextDay].push(splitParts[1]);
+                }
+              } else {
+                grouped[dateStr].push(item);
+              }
+            }
+          } else if (filterType === 'all') {
+            grouped[dateStr].push(item);
+          } else if (filterType === 'mama') {
+            if (type === 'mama' || type === 'alaptare' || isBreastFeedingEntry) {
+              grouped[dateStr].push(item);
+            }
+          } else if (filterType === 'milk') {
+            if (isMilkFeeding) {
+              grouped[dateStr].push(item);
+            }
+          } else if (type === filterType) {
+            grouped[dateStr].push(item);
           }
-        } else if (filterType === 'all') {
-          expandedGroupedEntries[dateStr].push(item);
-        } else if (filterType === 'mama') {
-          if (type === 'mama' || type === 'alaptare' || isBreastFeedingEntry) {
-            expandedGroupedEntries[dateStr].push(item);
-          }
-        } else if (filterType === 'milk') {
-          if (isMilkFeeding) {
-            expandedGroupedEntries[dateStr].push(item);
-          }
-        } else if (type === filterType) {
-          expandedGroupedEntries[dateStr].push(item);
-        }
+        });
       });
-    });
-  }
+    }
 
-  const allActiveDates = Array.from(new Set([...sortedDates, ...Object.keys(expandedGroupedEntries)])).sort().reverse();
-  const allGrowthEntries = buildSortedGrowthEntries(allActiveDates, expandedGroupedEntries, todayStr);
+    const activeDates = Array.from(new Set([...(sortedDates || []), ...Object.keys(grouped)])).sort().reverse();
+    const growthEntries = buildSortedGrowthEntries(activeDates, grouped, todayStr);
+    return { expandedGroupedEntries: grouped, allActiveDates: activeDates, allGrowthEntries: growthEntries };
+  }, [sortedDates, groupedEntries, filterType, isDivEnabled, todayStr]);
 
   const isGrowthFilter = filterType === 'growth';
   const isMilkFilter = filterType === 'milk';
   const isDiversificationFilter = filterType === 'diversification';
   const hideSunMoon = isGrowthFilter || isMilkFilter || isDiversificationFilter;
+
+  const sections = useMemo(() => {
+    return allActiveDates
+      .map((dateStr) => {
+        const dayEntries = expandedGroupedEntries[dateStr] || [];
+        if (dayEntries.length === 0) return null;
+
+        const isToday = dateStr === todayStr;
+        const displayDateLabel = isToday ? 'Astăzi' : dateStr;
+        const autoCollapsed = isOlderThan7Days(dateStr);
+        const isCollapsed = isGrowthFilter
+          ? false
+          : collapsedDays[dateStr] !== undefined
+          ? collapsedDays[dateStr]
+          : autoCollapsed;
+        const stats = calculateDayStats(dayEntries, dateStr, todayStr);
+
+        return {
+          dateStr,
+          displayDateLabel,
+          isCollapsed,
+          stats,
+          data: isCollapsed ? [] : dayEntries,
+        };
+      })
+      .filter(Boolean);
+  }, [allActiveDates, expandedGroupedEntries, todayStr, isGrowthFilter, collapsedDays]);
 
   return (
     <View style={[styles.card, { flex: 1, marginTop: 4, backgroundColor: currentTheme.cardBackground, borderColor: currentTheme.border }]}>
@@ -146,115 +176,103 @@ export default function HistorySection({
         currentTheme={currentTheme}
       />
 
-      <ScrollView
+      <SectionList
         style={styles.historyList}
+        sections={sections}
+        keyExtractor={(item, index) => `entry_${item?.date || ''}_${index}_${item?.id || index}`}
         showsVerticalScrollIndicator={false}
+        stickySectionHeadersEnabled={false}
+        initialNumToRender={12}
+        maxToRenderPerBatch={10}
+        windowSize={7}
         refreshControl={
           <RefreshControl refreshing={loading} onRefresh={onRefresh} colors={[currentTheme.tint]} tintColor={currentTheme.tint} />
         }
-      >
-        {allActiveDates.length === 0 ? (
+        ListEmptyComponent={
           <Text style={[styles.emptyText, { color: currentTheme.textSub }]}>{t.noActivity}</Text>
-        ) : (
-          allActiveDates.map((dateStr) => {
-            const dayEntries = expandedGroupedEntries[dateStr] || [];
-            if (dayEntries.length === 0) return null;
-
-            const isToday = dateStr === todayStr;
-            const displayDateLabel = isToday ? 'Astăzi' : dateStr;
-
-            const autoCollapsed = isOlderThan7Days(dateStr);
-            const isCollapsed = isGrowthFilter ? false : (collapsedDays[dateStr] !== undefined ? collapsedDays[dateStr] : autoCollapsed);
-
-            const stats = calculateDayStats(dayEntries, dateStr, todayStr);
-
-            return (
-              <View key={dateStr} style={styles.dayGroupContainer}>
-                <TouchableOpacity
-                  style={[styles.dayHeaderRow, { backgroundColor: currentTheme.inputBackground, borderColor: currentTheme.border }]}
-                  onPress={() => toggleDayCollapse(dateStr)}
-                  activeOpacity={0.8}
-                >
-                  <View style={styles.rowBetween}>
-                    <View style={styles.row}>
-                      <Ionicons name={isCollapsed ? 'chevron-forward' : 'chevron-down'} size={14} color={currentTheme.textMain} style={{ marginRight: 5 }} />
-                      <Text style={[styles.dayHeaderTitle, { color: currentTheme.textMain, fontSize: dynamicFont.header }]}>{displayDateLabel}</Text>
-                    </View>
-                    <View style={styles.row}>
-                      {stats.totalMilk > 0 && <Text style={[styles.dayStatText, { color: '#D35400', marginRight: 6, fontSize: dynamicFont.stat }]}>🍼 {stats.totalMilk}ml</Text>}
-                      {!hideSunMoon && (
-                        <>
-                          <Text style={[styles.dayStatText, { color: '#E67E22', marginRight: 5, fontSize: dynamicFont.stat }]}>☀️ {stats.awakeHours}h</Text>
-                          <Text style={[styles.dayStatText, { color: '#2980B9', fontSize: dynamicFont.stat }]}>🌙 {stats.sleepHours}h</Text>
-                        </>
-                      )}
-                    </View>
-                  </View>
-                </TouchableOpacity>
-
-                {!isCollapsed &&
-                  dayEntries.map((item, index) => {
-                    const itemKey = `entry_${dateStr}_${index}_${item?.id || index}`;
-                    const formattedTime = cleanTime(item?.time);
-                    const isSleep = String(item?.type || '').toLowerCase() === 'sleep';
-                    const isGrowth = String(item?.type || '').toLowerCase() === 'growth' || String(item?.type || '').toLowerCase() === 'crestere';
-                    const isDiversification = String(item?.type || '').toLowerCase() === 'diversification' || String(item?.type || '').toLowerCase() === 'food' || String(item?.type || '').toLowerCase() === 'solid';
-                    const { heightDiff, weightDiff } = isGrowth
-                      ? getCalculatedGrowthDiff(item, dateStr, allGrowthEntries, todayStr)
-                      : { heightDiff: '', weightDiff: '' };
-
-                    const realIdForAction = item.originalId || item.id;
-                    const sleepDurationLabel = isSleep
-                      ? (item.customDurationLabel || getSleepDurationText(item?.value))
-                      : '';
-
-                    const handleItemLongPress = (targetItem = item) => {
-                      if (onOpenActionModal) {
-                        onOpenActionModal({
-                          ...targetItem,
-                          id: realIdForAction,
-                          date: dateStr,
-                          time: targetItem.time,
-                        });
-                      }
-                    };
-
-                    if (isDiversification) {
-                      return (
-                        <DiversificationHistoryItem
-                          key={itemKey}
-                          item={item}
-                          formattedTime={formattedTime}
-                          currentTheme={currentTheme}
-                          dynamicFont={dynamicFont}
-                          onPressDetails={(foodTitle) => setSelectedFoodModal(foodTitle)}
-                          onLongPress={handleItemLongPress}
-                        />
-                      );
-                    }
-
-                    return (
-                      <HistoryEntryItem
-                        key={itemKey}
-                        item={item}
-                        formattedTime={formattedTime}
-                        currentTheme={currentTheme}
-                        dynamicFont={dynamicFont}
-                        translateType={translateType}
-                        isSleep={isSleep}
-                        isGrowth={isGrowth}
-                        heightDiff={heightDiff}
-                        weightDiff={weightDiff}
-                        sleepDurationLabel={sleepDurationLabel}
-                        onLongPress={() => handleItemLongPress(item)}
-                      />
-                    );
-                  })}
+        }
+        renderSectionFooter={() => <View style={{ height: 8 }} />}
+        renderSectionHeader={({ section }) => (
+          <View>
+            <TouchableOpacity
+              style={[styles.dayHeaderRow, { backgroundColor: currentTheme.inputBackground, borderColor: currentTheme.border }]}
+              onPress={() => toggleDayCollapse(section.dateStr)}
+              activeOpacity={0.8}
+            >
+              <View style={styles.rowBetween}>
+                <View style={styles.row}>
+                  <Ionicons name={section.isCollapsed ? 'chevron-forward' : 'chevron-down'} size={14} color={currentTheme.textMain} style={{ marginRight: 5 }} />
+                  <Text style={[styles.dayHeaderTitle, { color: currentTheme.textMain, fontSize: dynamicFont.header }]}>{section.displayDateLabel}</Text>
+                </View>
+                <View style={styles.row}>
+                  {section.stats.totalMilk > 0 && <Text style={[styles.dayStatText, { color: '#D35400', marginRight: 6, fontSize: dynamicFont.stat }]}>🍼 {section.stats.totalMilk}ml</Text>}
+                  {!hideSunMoon && (
+                    <>
+                      <Text style={[styles.dayStatText, { color: '#E67E22', marginRight: 5, fontSize: dynamicFont.stat }]}>☀️ {section.stats.awakeHours}h</Text>
+                      <Text style={[styles.dayStatText, { color: '#2980B9', fontSize: dynamicFont.stat }]}>🌙 {section.stats.sleepHours}h</Text>
+                    </>
+                  )}
+                </View>
               </View>
-            );
-          })
+            </TouchableOpacity>
+          </View>
         )}
-      </ScrollView>
+        renderItem={({ item, section }) => {
+          const dateStr = section.dateStr;
+          const formattedTime = cleanTime(item?.time);
+          const isSleep = String(item?.type || '').toLowerCase() === 'sleep';
+          const isGrowth = String(item?.type || '').toLowerCase() === 'growth' || String(item?.type || '').toLowerCase() === 'crestere';
+          const isDiversification = String(item?.type || '').toLowerCase() === 'diversification' || String(item?.type || '').toLowerCase() === 'food' || String(item?.type || '').toLowerCase() === 'solid';
+          const { heightDiff, weightDiff } = isGrowth
+            ? getCalculatedGrowthDiff(item, dateStr, allGrowthEntries, todayStr)
+            : { heightDiff: '', weightDiff: '' };
+
+          const realIdForAction = item.originalId || item.id;
+          const sleepDurationLabel = isSleep
+            ? (item.customDurationLabel || getSleepDurationText(item?.value))
+            : '';
+
+          const handleItemLongPress = (targetItem = item) => {
+            if (onOpenActionModal) {
+              onOpenActionModal({
+                ...targetItem,
+                id: realIdForAction,
+                date: dateStr,
+                time: targetItem.time,
+              });
+            }
+          };
+
+          if (isDiversification) {
+            return (
+              <DiversificationHistoryItem
+                item={item}
+                formattedTime={formattedTime}
+                currentTheme={currentTheme}
+                dynamicFont={dynamicFont}
+                onPressDetails={(foodTitle) => setSelectedFoodModal(foodTitle)}
+                onLongPress={handleItemLongPress}
+              />
+            );
+          }
+
+          return (
+            <HistoryEntryItem
+              item={item}
+              formattedTime={formattedTime}
+              currentTheme={currentTheme}
+              dynamicFont={dynamicFont}
+              translateType={translateType}
+              isSleep={isSleep}
+              isGrowth={isGrowth}
+              heightDiff={heightDiff}
+              weightDiff={weightDiff}
+              sleepDurationLabel={sleepDurationLabel}
+              onLongPress={() => handleItemLongPress(item)}
+            />
+          );
+        }}
+      />
 
       <FoodHistoryModal
         visible={!!selectedFoodModal}

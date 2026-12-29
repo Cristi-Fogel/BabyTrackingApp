@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useRef, useEffect } from 'react';
+import React, { useState, useCallback, useRef, useEffect, useMemo } from 'react';
 import { StyleSheet, View, Text, StatusBar, AppState } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -61,6 +61,14 @@ export default function HomeScreen({ navigation }) {
 
   const [actionModalVisible, setActionModalVisible] = useState(false);
   const [selectedItemForAction, setSelectedItemForAction] = useState(null);
+  const [toastMessage, setToastMessage] = useState('');
+  const toastTimerRef = useRef(null);
+
+  const showToast = useCallback((msg) => {
+    setToastMessage(msg);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToastMessage(''), 2200);
+  }, []);
 
   const isSyncingRef = useRef(false);
   const appStateRef = useRef(AppState.currentState);
@@ -123,14 +131,25 @@ export default function HomeScreen({ navigation }) {
         setLoading(true);
 
         try {
-          const savedUrl = await getStoredSheetUrl();
-          const localData = await getLocalEntries();
-          const savedBabyName = await getBabyName();
-          const savedDropsEnabled = await getDropsEnabled();
-          const savedDiversificationEnabled = await getDiversificationEnabled();
-          const forcedOffline = await getForceOffline();
-          const themeMode = await getTheme();
-          const langCode = await getLanguage();
+          const [
+            savedUrl,
+            localData,
+            savedBabyName,
+            savedDropsEnabled,
+            savedDiversificationEnabled,
+            forcedOffline,
+            themeMode,
+            langCode,
+          ] = await Promise.all([
+            getStoredSheetUrl(),
+            getLocalEntries(),
+            getBabyName(),
+            getDropsEnabled(),
+            getDiversificationEnabled(),
+            getForceOffline(),
+            getTheme(),
+            getLanguage(),
+          ]);
 
           const safeLocal = Array.isArray(localData) ? localData : [];
 
@@ -176,13 +195,15 @@ export default function HomeScreen({ navigation }) {
     }, [])
   );
 
+  const handleRefreshRef = useRef(null);
+
   useEffect(() => {
     const subscription = AppState.addEventListener('change', nextAppState => {
       if (
         appStateRef.current.match(/inactive|background/) &&
         nextAppState === 'active'
       ) {
-        handleRefreshEntries();
+        handleRefreshRef.current?.();
       }
       appStateRef.current = nextAppState;
     });
@@ -190,7 +211,7 @@ export default function HomeScreen({ navigation }) {
     return () => {
       subscription.remove();
     };
-  }, [sheetUrl, entries]);
+  }, []);
 
   const performSync = async (targetUrl, currentLocalEntries = [], isDropsOn = false) => {
     if (!targetUrl) return;
@@ -291,6 +312,7 @@ export default function HomeScreen({ navigation }) {
       console.error('Eroare la reîmprospătare:', e);
     }
   };
+  handleRefreshRef.current = handleRefreshEntries;
 
   const handleQuickEntryAdded = async (newEntry) => {
     if (!newEntry) {
@@ -300,6 +322,7 @@ export default function HomeScreen({ navigation }) {
     const currentEntries = Array.isArray(entries) ? entries : [];
     const updatedEntries = [newEntry, ...currentEntries];
     setEntries(updatedEntries);
+    showToast('Somn pornit');
   };
 
   const handleAdministerDrops = async () => {
@@ -352,130 +375,103 @@ export default function HomeScreen({ navigation }) {
     }
   };
 
-  const safeEntries = Array.isArray(entries) ? entries : [];
+  const safeEntries = useMemo(() => (Array.isArray(entries) ? entries : []), [entries]);
 
-  const sortedRawEntries = [...safeEntries].sort((a, b) => {
-    const timeA = a.fullDateTime || a.id || '';
-    const timeB = b.fullDateTime || b.id || '';
-    return timeA.localeCompare(timeB);
-  });
+  const allUniqueEntries = useMemo(() => {
+    const sortedRawEntries = [...safeEntries].sort((a, b) => {
+      const timeA = a.fullDateTime || a.id || '';
+      const timeB = b.fullDateTime || b.id || '';
+      return timeA.localeCompare(timeB);
+    });
 
-  const entriesMap = new Map();
-  sortedRawEntries.forEach((item) => {
-    if (item && item.id) {
-      const cleanType = String(item.type || '').toLowerCase();
-      if (cleanType === 'drops') return;
+    const entriesMap = new Map();
+    sortedRawEntries.forEach((item) => {
+      if (item && item.id) {
+        const cleanType = String(item.type || '').toLowerCase();
+        if (cleanType === 'drops') return;
 
-      const cleanId = String(item.id).replace(/^'/, '').trim();
-      const val = String(item.value || '').trim();
+        const cleanId = String(item.id).replace(/^'/, '').trim();
+        const val = String(item.value || '').trim();
 
-      if (val === '') {
-        entriesMap.delete(cleanId);
-      } else {
-        const existingItem = entriesMap.get(cleanId);
+        if (val === '') {
+          entriesMap.delete(cleanId);
+        } else {
+          const existingItem = entriesMap.get(cleanId);
 
-        if (existingItem) {
-          const existingVal = String(existingItem.value || '').toLowerCase();
-          const newVal = val.toLowerCase();
+          if (existingItem) {
+            const existingVal = String(existingItem.value || '').toLowerCase();
+            const newVal = val.toLowerCase();
 
-          if (newVal.includes('trezit la') && !existingVal.includes('trezit la')) {
-            entriesMap.set(cleanId, item);
-          } else if (!existingVal.includes('trezit la') && !newVal.includes('trezit la')) {
+            if (newVal.includes('trezit la') && !existingVal.includes('trezit la')) {
+              entriesMap.set(cleanId, item);
+            } else if (!existingVal.includes('trezit la') && !newVal.includes('trezit la')) {
+              entriesMap.set(cleanId, item);
+            }
+          } else {
             entriesMap.set(cleanId, item);
           }
-        } else {
-          entriesMap.set(cleanId, item);
         }
       }
-    }
-  });
+    });
 
-  const allUniqueEntries = Array.from(entriesMap.values()).sort((a, b) => {
-    const timeToMinutes = (timeStr) => {
-      if (!timeStr) return 0;
-      const match = String(timeStr).match(/(\d{1,2}):(\d{2})\s*(AM|PM)?/i);
-      if (!match) return 0;
-      let hours = parseInt(match[1], 10);
-      const minutes = parseInt(match[2], 10);
-      const ampm = (match[3] || '').toUpperCase();
+    return Array.from(entriesMap.values()).sort((a, b) => {
+      const timeToMinutes = (timeStr) => {
+        if (!timeStr) return 0;
+        const match = String(timeStr).match(/(\d{1,2}):(\d{2})\s*(AM|PM)?/i);
+        if (!match) return 0;
+        let hours = parseInt(match[1], 10);
+        const minutes = parseInt(match[2], 10);
+        const ampm = (match[3] || '').toUpperCase();
 
-      if (ampm === 'PM' && hours < 12) hours += 12;
-      if (ampm === 'AM' && hours === 12) hours = 0;
+        if (ampm === 'PM' && hours < 12) hours += 12;
+        if (ampm === 'AM' && hours === 12) hours = 0;
 
-      return hours * 60 + minutes;
-    };
+        return hours * 60 + minutes;
+      };
 
-    const dateA = cleanDate(a.date) || '0000-00-00';
-    const dateB = cleanDate(b.date) || '0000-00-00';
+      const dateA = cleanDate(a.date) || '0000-00-00';
+      const dateB = cleanDate(b.date) || '0000-00-00';
 
-    if (dateA !== dateB) {
-      return dateB.localeCompare(dateA);
-    }
+      if (dateA !== dateB) {
+        return dateB.localeCompare(dateA);
+      }
 
-    return timeToMinutes(b.time) - timeToMinutes(a.time);
-  });
+      return timeToMinutes(b.time) - timeToMinutes(a.time);
+    });
+  }, [safeEntries]);
 
-  const filteredEntries = allUniqueEntries.filter((item) => {
-    const tItem = String(item.type || '').toLowerCase();
-    if (filterType === 'all') {
-      return tItem !== 'mama' && tItem !== 'alaptare';
-    }
-    if (filterType === 'milk') return tItem === 'milk' || tItem === 'lapte';
-    if (filterType === 'sleep') return tItem === 'sleep';
-    if (filterType === 'diversification') {
-      return diversificationEnabled && (tItem === 'diversification' || tItem === 'food' || tItem === 'solid');
-    }
-    if (filterType === 'growth' || filterType === 'crestere') return tItem === 'growth' || tItem === 'crestere';
-    if (filterType === 'mama') return tItem === 'mama' || tItem === 'alaptare';
-    return true;
-  });
+  const filteredEntries = useMemo(() => {
+    return allUniqueEntries.filter((item) => {
+      const tItem = String(item.type || '').toLowerCase();
+      if (filterType === 'all') {
+        return tItem !== 'mama' && tItem !== 'alaptare';
+      }
+      if (filterType === 'milk') return tItem === 'milk' || tItem === 'lapte';
+      if (filterType === 'sleep') return tItem === 'sleep';
+      if (filterType === 'diversification') {
+        return diversificationEnabled && (tItem === 'diversification' || tItem === 'food' || tItem === 'solid');
+      }
+      if (filterType === 'growth' || filterType === 'crestere') return tItem === 'growth' || tItem === 'crestere';
+      if (filterType === 'mama') return tItem === 'mama' || tItem === 'alaptare';
+      return true;
+    });
+  }, [allUniqueEntries, filterType, diversificationEnabled]);
 
-  const growthEntriesList = allUniqueEntries.filter(
-    (item) => item && (item.type === 'growth' || item.type === 'crestere')
+  const groupedEntries = useMemo(() => {
+    return filteredEntries.reduce((groups, item) => {
+      const dateKey = cleanDate(item.date) || 'Altele';
+      if (!groups[dateKey]) {
+        groups[dateKey] = [];
+      }
+      groups[dateKey].push(item);
+      return groups;
+    }, {});
+  }, [filteredEntries]);
+
+  const sortedDates = useMemo(
+    () => Object.keys(groupedEntries).sort((a, b) => new Date(b) - new Date(a)),
+    [groupedEntries]
   );
-
-  const getGrowthDifferenceText = (currentItem) => {
-    const currentIndex = growthEntriesList.findIndex((i) => i.id === currentItem.id);
-    if (currentIndex === -1 || currentIndex === growthEntriesList.length - 1) {
-      return 'Prima măsurătoare';
-    }
-    const previousItem = growthEntriesList[currentIndex + 1];
-
-    const currVal = String(currentItem.value || '');
-    const prevVal = String(previousItem.value || '');
-
-    const currKg = parseFloat(currVal.match(/([\d.]+)\s*(?:kg|g)/i)?.[1] || '0');
-    const prevKg = parseFloat(prevVal.match(/([\d.]+)\s*(?:kg|g)/i)?.[1] || '0');
-
-    const currCm = parseFloat(currVal.match(/([\d.]+)\s*cm/i)?.[1] || '0');
-    const prevCm = parseFloat(prevVal.match(/([\d.]+)\s*cm/i)?.[1] || '0');
-
-    let diffs = [];
-    if (currKg && prevKg) {
-      const diffKg = (currKg - prevKg).toFixed(2);
-      diffs.push(`${diffKg > 0 ? '+' : ''}${diffKg} kg`);
-    }
-    if (currCm && prevCm) {
-      const diffCm = (currCm - prevCm).toFixed(1);
-      diffs.push(`${diffCm > 0 ? '+' : ''}${diffCm} cm`);
-    }
-
-    if (diffs.length > 0) {
-      return `🗓️ Față de data trecută: ${diffs.join(', ')}`;
-    }
-    return 'Actualizat';
-  };
-
-  const groupedEntries = filteredEntries.reduce((groups, item) => {
-    const dateKey = cleanDate(item.date) || 'Altele';
-    if (!groups[dateKey]) {
-      groups[dateKey] = [];
-    }
-    groups[dateKey].push(item);
-    return groups;
-  }, {});
-
-  const sortedDates = Object.keys(groupedEntries).sort((a, b) => new Date(b) - new Date(a));
   const todayStr = getTodayDateString();
 
   const todayDropsItems = safeEntries.filter((item) => {
@@ -554,8 +550,12 @@ export default function HomeScreen({ navigation }) {
   };
 
   const handleDeleteEntry = async (itemId) => {
-    const updated = await deleteEntryById(itemId, entries, sheetUrl);
-    setEntries([...updated]);
+    const cleanId = String(itemId).replace(/^'/, '').trim();
+    setEntries((prev) =>
+      prev.filter((item) => String(item?.id || '').replace(/^'/, '').trim() !== cleanId)
+    );
+    showToast('Intrare ștearsă');
+    await deleteEntryById(itemId, entries, sheetUrl);
   };
 
   const handleOpenEditModal = (item) => {
@@ -633,7 +633,6 @@ export default function HomeScreen({ navigation }) {
           collapsedDays={collapsedDays}
           toggleDayCollapse={toggleDayCollapse}
           cleanTime={cleanTime}
-          getGrowthDifferenceText={getGrowthDifferenceText}
           onOpenActionModal={(item) => {
             setSelectedItemForAction(item);
             setActionModalVisible(true);
@@ -698,33 +697,46 @@ export default function HomeScreen({ navigation }) {
           setEditModalVisible(false);
           setCurrentEditingItem(null);
 
+          const updatedEntry = { ...currentEditingItem, ...updatedData };
           const finalEntries = entries.map(e => {
             const eId = String(e?.id || '').trim();
             const targetId = String(currentEditingItem?.id || '').trim();
-            return eId === targetId ? { ...e, ...updatedData } : e;
+            return eId === targetId ? updatedEntry : e;
           });
 
           setEntries([...finalEntries]);
           saveLocalEntries(finalEntries);
+          showToast('Modificare salvată');
 
-          getForceOffline().then(async (forcedOffline) => {
-            if (!forcedOffline) {
-              updateEntryValue(
-                currentEditingItem,
-                updatedData.value,
-                entries,
-                sheetUrl
-              ).catch((err) => {
+          getForceOffline().then((forcedOffline) => {
+            if (!forcedOffline && sheetUrl) {
+              sendToSheet(sheetUrl, updatedEntry).catch((err) => {
                 console.log('Eroare sincronizare fundal editare:', err);
               });
             }
           });
         }}
       />
+      {toastMessage ? (
+        <View style={styles.toastContainer} pointerEvents="none">
+          <Text style={styles.toastText}>{toastMessage}</Text>
+        </View>
+      ) : null}
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1, paddingHorizontal: 10, paddingBottom: 6, paddingTop: 2 },
+  toastContainer: {
+    position: 'absolute',
+    bottom: 72,
+    alignSelf: 'center',
+    backgroundColor: 'rgba(30, 30, 30, 0.9)',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 20,
+    elevation: 5,
+  },
+  toastText: { color: '#FFF', fontSize: 12, fontWeight: '600' },
 });
