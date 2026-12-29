@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useEffect } from 'react';
-import { StyleSheet, Text, View, ScrollView, TouchableOpacity, Alert, Dimensions, ActivityIndicator } from 'react-native';
+import { StyleSheet, Text, View, ScrollView, TouchableOpacity, Alert, Dimensions, ActivityIndicator, Vibration } from 'react-native';
 import { Ionicons, FontAwesome5, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
 import {
@@ -68,6 +68,7 @@ export default function ActivityMenuGrid({
 
   const handleQuickSleepTap = async () => {
     if (activeSleepEntry || loadingCard) return;
+    Vibration.vibrate(15);
     setLoadingCard('sleep');
 
     try {
@@ -116,12 +117,7 @@ export default function ActivityMenuGrid({
 
   const handleNavigationPress = (cardKey, screenName) => {
     if (loadingCard) return;
-    setLoadingCard(cardKey);
-
-    setTimeout(() => {
-      navigation.navigate(screenName);
-      setLoadingCard(null);
-    }, 50);
+    navigation.navigate(screenName);
   };
 
   const baseButtons = [
@@ -220,13 +216,14 @@ export default function ActivityMenuGrid({
       key: 'purchases',
       backgroundColor: '#3F51B5',
       disabled: false,
-      dimmed: false,
+      dimmed: true,
       loading: false,
       onPress: () => Alert.alert('În curând', 'Modulul Achiziții va fi disponibil în curând.'),
       renderContent: () => (
         <>
           <Ionicons name="cart-outline" size={20} color="#FFF" />
           <Text style={[styles.menuText, { fontSize: buttonFontSize }]} numberOfLines={1}>Achiziții</Text>
+          <View style={styles.soonBadge}><Text style={styles.soonBadgeText}>Soon</Text></View>
         </>
       ),
     },
@@ -293,13 +290,14 @@ export default function ActivityMenuGrid({
       key: 'custom',
       backgroundColor: '#7F8C8D',
       disabled: false,
-      dimmed: false,
+      dimmed: true,
       loading: false,
       onPress: () => Alert.alert('În curând', 'Modulul Custom va fi disponibil în curând.'),
       renderContent: () => (
         <>
           <Ionicons name="add-circle-outline" size={20} color="#FFF" />
           <Text style={[styles.menuText, { fontSize: buttonFontSize }]} numberOfLines={1}>Custom</Text>
+          <View style={styles.soonBadge}><Text style={styles.soonBadgeText}>Soon</Text></View>
         </>
       ),
     },
@@ -340,9 +338,9 @@ export default function ActivityMenuGrid({
     }
   }, [pages.length, activeMenuPage, setActiveMenuPage]);
 
-  const renderCard = (btn) => {
+  const renderCard = (btn, idx) => {
     if (!btn) {
-      return <View key={`empty_${Math.random()}`} style={styles.menuCardPlaceholder} />;
+      return <View key={`empty_${idx}`} style={styles.menuCardPlaceholder} />;
     }
 
     return (
@@ -387,10 +385,10 @@ export default function ActivityMenuGrid({
           return (
             <View key={`page_${pageIndex}`} style={[styles.menuPageGrid, { width: pageWidth }]}>
               <View style={styles.menuRow}>
-                {topRow.map((btn, idx) => renderCard(btn || null))}
+                {topRow.map((btn, idx) => renderCard(btn || null, `top_${idx}`))}
               </View>
               <View style={[styles.menuRow, { marginTop: 6 }]}>
-                {bottomRow.map((btn, idx) => renderCard(btn || null))}
+                {bottomRow.map((btn, idx) => renderCard(btn || null, `bot_${idx}`))}
               </View>
             </View>
           );
@@ -431,6 +429,8 @@ const styles = StyleSheet.create({
     height: 54,
   },
   menuText: { color: '#FFF', fontWeight: 'bold', marginLeft: 6, fontSize: 11, flexShrink: 1 },
+  soonBadge: { position: 'absolute', top: 4, right: 5, backgroundColor: 'rgba(0,0,0,0.35)', paddingHorizontal: 4, paddingVertical: 1, borderRadius: 4 },
+  soonBadgeText: { color: '#FFF', fontSize: 8, fontWeight: 'bold' },
   sleepActiveContainer: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
   paginationDotsContainer: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', height: 8, marginBottom: 2 },
   dot: { width: 4, height: 4, borderRadius: 2, backgroundColor: '#ccc', marginHorizontal: 2 },

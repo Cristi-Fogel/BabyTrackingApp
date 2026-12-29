@@ -28,6 +28,9 @@ export const translations = {
     settingsTitle: 'Setări',
     language: 'Limbă / Language / Nyelv',
     appVersion: 'Versiune Aplicație',
+    recentNotificationsTitle: 'Ultimele Notificări 📋',
+    clearAll: 'Șterge tot',
+    noRecentNotifications: 'Nu există notificări programate recent.',
 
     // SleepTracker specific
     sleepTitle: 'Înregistrare Somn 🌙',
@@ -114,6 +117,9 @@ export const translations = {
     error: 'Error',
     saveError: 'Could not save data.',
     appVersion: 'App Version',
+    recentNotificationsTitle: 'Recent Notifications 📋',
+    clearAll: 'Clear all',
+    noRecentNotifications: 'No recently scheduled notifications.',
   },
   hu: {
     syncTitle: 'Google Sheet Szinkron',
@@ -172,5 +178,8 @@ export const translations = {
     error: 'Hiba',
     saveError: 'Az adatok mentése sikertelen.',
     appVersion: 'Alkalmazás Verzió',
+    recentNotificationsTitle: 'Legutóbbi értesítések 📋',
+    clearAll: 'Összes törlése',
+    noRecentNotifications: 'Nincsenek közelmúltban ütemezett értesítések.',
   },
 };

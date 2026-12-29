@@ -1,8 +1,8 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { StyleSheet, Text, View, TouchableOpacity, ScrollView } from 'react-native';
 import { FontAwesome5, Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 
-export default function StatsDashboard({ entries, currentTheme }) {
+export default React.memo(function StatsDashboard({ entries, currentTheme }) {
   const [activeTab, setActiveTab] = useState('milk'); // 'milk' | 'sleep' | 'growth_kg' | 'growth_cm'
   const [period, setPeriod] = useState('day'); // 'day' | 'week' | 'month' | 'year'
   const [offsetIndex, setOffsetIndex] = useState(0);
@@ -139,11 +139,17 @@ export default function StatsDashboard({ entries, currentTheme }) {
           const weekNum = rangeCount - i;
           let labelText = period === 'week' ? `Săpt ${weekNum}\n${monthName}` : `${targetDate.getFullYear()}`;
 
+          const weekEnd = new Date(targetDate);
+          weekEnd.setHours(23, 59, 59, 999);
+          const weekStart = new Date(targetDate);
+          weekStart.setDate(weekStart.getDate() - 6);
+          weekStart.setHours(0, 0, 0, 0);
+
           growthList.forEach(item => {
             const itemDate = new Date(item.date);
             if (period === 'year' && itemDate.getFullYear() === targetDate.getFullYear()) {
               periodVal = item[subKey];
-            } else if (period === 'week') {
+            } else if (period === 'week' && itemDate >= weekStart && itemDate <= weekEnd) {
               periodVal = item[subKey];
             }
           });
@@ -272,7 +278,7 @@ export default function StatsDashboard({ entries, currentTheme }) {
     return data;
   };
 
-  const chartData = generateChartData();
+  const chartData = useMemo(() => generateChartData(), [entries, activeTab, period, offsetIndex]);
 
   let roundedMax = 600;
   let stepVal = 120;
@@ -386,7 +392,18 @@ export default function StatsDashboard({ entries, currentTheme }) {
           </TouchableOpacity>
         </View>
 
-        {/* Butonul de Salt Rapid la Zi (>) */}
+        {/* Butoane de Navigare în Timp (< și >) */}
+        <TouchableOpacity
+          onPress={() => {
+            setOffsetIndex(offsetIndex + 1);
+            scrollToCurrent();
+          }}
+          style={[styles.jumpButton, { backgroundColor: currentTheme.background, borderColor: accentColor, marginRight: 4 }]}
+          activeOpacity={0.7}
+        >
+          <Ionicons name="chevron-back" size={14} color={accentColor} />
+        </TouchableOpacity>
+
         <TouchableOpacity
           onPress={() => {
             setOffsetIndex(Math.max(0, offsetIndex - 1));
@@ -463,7 +480,7 @@ export default function StatsDashboard({ entries, currentTheme }) {
 
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   card: {

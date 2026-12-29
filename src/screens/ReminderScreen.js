@@ -309,17 +309,17 @@ disabled={loading}
 {/* 3. Secțiune Ultimele Notificări Programate */}
 <View style={[styles.card, { backgroundColor: currentTheme.cardBackground, borderColor: currentTheme.border }]}>
 <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-<Text style={styles.sectionTitle}>Ultimele Notificări 📋</Text>
+<Text style={styles.sectionTitle}>{t.recentNotificationsTitle}</Text>
 {recentNotifications.length > 0 && (
 <TouchableOpacity onPress={handleCancelAll}>
-<Text style={{ color: '#E74C3C', fontSize: 12, fontWeight: 'bold' }}>Șterge tot</Text>
+<Text style={{ color: '#E74C3C', fontSize: 12, fontWeight: 'bold' }}>{t.clearAll}</Text>
 </TouchableOpacity>
 )}
 </View>
 
 {recentNotifications.length === 0 ? (
 <Text style={{ color: currentTheme.textSub, fontSize: 13, fontStyle: 'italic', textAlign: 'center', marginVertical: 6 }}>
-Nu există notificări programate recent.
+{t.noRecentNotifications}
 </Text>
 ) : (
 recentNotifications.map((item, index) => (

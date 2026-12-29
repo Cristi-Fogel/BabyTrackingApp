@@ -8,7 +8,8 @@ const NOTIFICATIONS_STORAGE_KEY = '@baby_track_recent_notifications';
 // Setăm comportamentul notificărilor în foreground
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
-    shouldShowAlert: true,
+    shouldShowBanner: true,
+    shouldShowList: true,
     shouldPlaySound: true,
     shouldSetBadge: false,
   }),

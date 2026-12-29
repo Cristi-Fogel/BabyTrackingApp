@@ -1,13 +1,19 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Ionicons, FontAwesome5 } from '@expo/vector-icons';
 
-export default function LastEventsSummary({
+export default React.memo(function LastEventsSummary({
   sortedDates,
   groupedEntries,
   todayStr,
   currentTheme,
 }) {
+  const [, setTick] = useState(0);
+
+  useEffect(() => {
+    const timer = setInterval(() => setTick((prev) => prev + 1), 60000);
+    return () => clearInterval(timer);
+  }, []);
   const parseTimeParts = (timeStr) => {
     if (!timeStr) return null;
     const cleanTimeStr = String(timeStr).replace(/'/g, '').trim();
@@ -271,7 +277,7 @@ export default function LastEventsSummary({
       </View>
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   card: {
